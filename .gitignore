@@ -1,0 +1,5 @@
+/upstream/
+/wrt
+/release/
+/build-reports/
+.DS_Store

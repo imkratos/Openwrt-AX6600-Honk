@@ -1,0 +1,176 @@
+name: 编译 AX6600 Honk 精简固件
+
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+    inputs:
+      config_only:
+        description: 仅验证配置并上传 .config
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax6600-honk-${{ github.ref }}-${{ inputs.config_only == true }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      WRT_IP: 192.168.10.1
+      WRT_SSID: OWRT
+      WRT_WORD: '12345678'
+      WRT_MARK: honk
+      WRT_PROFILE: HONK
+      TZ: Asia/Shanghai
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 获取原项目的设备配置和编译脚本
+        uses: actions/checkout@v4
+        with:
+          repository: ones20250/Openwrt-AX6600
+          ref: c25bf2a46c304a05efce49e8048da22935baefd4
+          path: upstream
+          persist-credentials: false
+
+      - name: 安装编译依赖
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache clang \
+            cmake cpio curl device-tree-compiler file flex g++-multilib gawk \
+            gcc-multilib genisoimage gettext git jq libbpf-dev libclang-dev \
+            libdw-dev libelf-dev libncurses-dev libssl-dev lld llvm ninja-build \
+            patch perl pkgconf python3 python3-cryptography python3-dev \
+            python3-packaging python3-pyelftools python3-setuptools qemu-utils \
+            rsync swig unzip wget xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+          sudo install -d -o "$USER" -g "$(id -gn)" /mnt/ax6600-honk
+          ln -s /mnt/ax6600-honk wrt
+
+      - name: 获取固件和软件包源码
+        id: source
+        run: |
+          git clone --depth 1 --branch owrt --single-branch \
+            https://github.com/ones20250/immortalwrt_ipq.git wrt
+          cd wrt
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "WRT_DATE=$(date +%y.%m.%d-%H.%M.%S)" >> "$GITHUB_ENV"
+
+          if [[ -f scripts/projectsmirrors.json ]]; then
+            jq -e --tab 'del(.[][] | select(test("[.]cn/|tencent|aliyun")))' \
+              scripts/projectsmirrors.json > scripts/projectsmirrors.json.tmp
+            mv scripts/projectsmirrors.json.tmp scripts/projectsmirrors.json
+          fi
+          printf '%s\n' \
+            'src-git honk https://github.com/kenzok8/openwrt-honk.git^c01a072c2067cef50510b6ef149059a4ef33b1f2' \
+            >> feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          ./scripts/feeds install -f -p honk honk luci-app-honk
+
+      - name: 生成并验证 AX6600 配置
+        working-directory: wrt
+        run: |
+          cat "$GITHUB_WORKSPACE/upstream/Config/IPQ60XX-WIFI-YES.txt" \
+            "$GITHUB_WORKSPACE/upstream/Config/GENERAL_AX6600.txt" "$GITHUB_WORKSPACE/Config/HONK.txt" > .config
+
+          bash "$GITHUB_WORKSPACE/upstream/.github/scripts/prepare-i2c-tools.sh"
+          bash "$GITHUB_WORKSPACE/upstream/Scripts/Settings.sh"
+          bash "$GITHUB_WORKSPACE/upstream/.github/scripts/prepare-build-host.sh"
+          make defconfig -j"$(nproc)"
+
+          for symbol in TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02 \
+            KERNEL_DEBUG_INFO_BTF KERNEL_BPF_EVENTS KERNEL_CGROUP_BPF DWARVES \
+            PACKAGE_firewall4 PACKAGE_luci-app-athena-led PACKAGE_fullconenat-sonic \
+            PACKAGE_honk PACKAGE_luci-app-honk PACKAGE_kmod-sched-bpf \
+            PACKAGE_kmod-veth PACKAGE_kmod-nft-queue; do
+            if ! grep -Fxq "CONFIG_${symbol}=y" .config; then
+              echo "::error::最终固件配置未启用 CONFIG_${symbol}"
+              exit 1
+            fi
+          done
+          if grep -E '^CONFIG_PACKAGE_(luci-app-(openclash|passwall2?|dockerman|adguardhome)|dockerd|adguardhome)=y$' .config; then
+            echo '::error::精简版意外选入 PLUS 软件包'
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          cp .config "$GITHUB_WORKSPACE/release/Config-AX6600-HONK.txt"
+
+      - name: 上传验证配置
+        if: inputs.config_only == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: AX6600-HONK-config
+          path: release/Config-AX6600-HONK.txt
+          if-no-files-found: error
+
+      - name: 恢复并保存编译缓存
+        if: inputs.config_only != true
+        uses: actions/cache@v4
+        with:
+          path: |
+            wrt/.ccache
+            wrt/staging_dir/host*
+            wrt/staging_dir/tool*
+          key: ax6600-honk-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('Config/HONK.txt', '.github/workflows/build.yml') }}
+
+      - name: 下载依赖并编译固件
+        if: inputs.config_only != true
+        working-directory: wrt
+        run: |
+          bash "$GITHUB_WORKSPACE/upstream/.github/scripts/prepare-rust.sh"
+          make download -j"$(nproc)"
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: 校验镜像并生成校验和
+        if: inputs.config_only != true
+        run: |
+          target=wrt/bin/targets/qualcommax/ipq60xx
+          factory=("$target"/*-jdcloud_re-cs-02-squashfs-factory.bin)
+          sysupgrade=("$target"/*-jdcloud_re-cs-02-squashfs-sysupgrade.bin)
+          manifest=("$target"/*-jdcloud_re-cs-02*.manifest)
+          if [[ ! -f "${manifest[0]}" ]]; then
+            manifest=("$target"/*.manifest)
+          fi
+
+          test -s "${factory[0]}"
+          test -s "${sysupgrade[0]}"
+          grep -E '^honk - ' "${manifest[0]}"
+          grep -E '^luci-app-honk - ' "${manifest[0]}"
+          # 原厂镜像的根文件系统必须从 6 MiB 处开始。
+          if [[ $(dd if="${factory[0]}" bs=1 skip=$((6 * 1024 * 1024)) count=4 status=none) != hsqs ]]; then
+            echo '::error::Factory 镜像的 SquashFS 偏移与 AX6600 分区布局不符'
+            exit 1
+          fi
+
+          cp "${factory[0]}" "${sysupgrade[0]}" "${manifest[0]}" release/
+          (cd release && sha256sum *.bin > sha256sums.txt)
+
+      - name: 发布到 GitHub Releases
+        if: inputs.config_only != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          tag="honk-${WRT_DATE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" release/* \
+            --target "$GITHUB_SHA" \
+            --title "AX6600 Honk 精简版 ${WRT_DATE}" \
+            --notes "适用设备为京东云雅典娜 AX6600（RE-CS-02）。预装 Honk 和 LuCI 管理界面。
+
+          固件源码提交：${SOURCE_COMMIT}
+          编译记录：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
