@@ -31,12 +31,12 @@ jobs:
       TZ: Asia/Shanghai
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: 获取原项目的设备配置和编译脚本
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ones20250/Openwrt-AX6600
           ref: c25bf2a46c304a05efce49e8048da22935baefd4
@@ -112,7 +112,7 @@ jobs:
 
       - name: 上传验证配置
         if: inputs.config_only == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AX6600-HONK-config
           path: release/Config-AX6600-HONK.txt
