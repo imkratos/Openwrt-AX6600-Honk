@@ -49,7 +49,7 @@ jobs:
         run: |
           sudo apt-get -qq update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential bzip2 ca-certificates ccache clang \
+            pahole bc bison build-essential bzip2 ca-certificates ccache clang \
             cmake cpio curl device-tree-compiler file flex g++-multilib gawk \
             gcc-multilib genisoimage gettext git jq libbpf-dev libclang-dev \
             libdw-dev libelf-dev libncurses-dev libssl-dev lld llvm ninja-build \
@@ -74,12 +74,11 @@ jobs:
               scripts/projectsmirrors.json > scripts/projectsmirrors.json.tmp
             mv scripts/projectsmirrors.json.tmp scripts/projectsmirrors.json
           fi
-          printf '%s\n' \
-            'src-git honk https://github.com/kenzok8/openwrt-honk.git^c01a072c2067cef50510b6ef149059a4ef33b1f2' \
-            >> feeds.conf.default
+          cp -r "$GITHUB_WORKSPACE/package/vmlinux-btf" package/
+          cp "$GITHUB_WORKSPACE/scripts/install-honk.sh" .
+          perl -i -pe 'print "\t\$(FAKEROOT) bash \$(TOPDIR)/install-honk.sh \$(TARGET_DIR) \$(STAGING_DIR_HOST)/bin/apk\n" if /^\s*\$\(CP\) \$\(TARGET_DIR\) \$\(TARGET_DIR_ORIG\)$/' package/Makefile
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          ./scripts/feeds install -f -p honk honk luci-app-honk
 
       - name: 生成并验证 AX6600 配置
         working-directory: wrt
@@ -93,15 +92,19 @@ jobs:
           make defconfig -j"$(nproc)"
 
           for symbol in TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02 \
-            KERNEL_DEBUG_INFO_BTF KERNEL_BPF_EVENTS KERNEL_CGROUP_BPF DWARVES \
+            KERNEL_DEBUG_INFO KERNEL_BPF_EVENTS KERNEL_CGROUP_BPF USE_APK \
             PACKAGE_firewall4 PACKAGE_luci-app-athena-led PACKAGE_fullconenat-sonic \
-            PACKAGE_honk PACKAGE_luci-app-honk PACKAGE_kmod-sched-bpf \
+            PACKAGE_vmlinux-btf PACKAGE_kmod-sched-bpf \
             PACKAGE_kmod-veth PACKAGE_kmod-nft-queue; do
             if ! grep -Fxq "CONFIG_${symbol}=y" .config; then
               echo "::error::最终固件配置未启用 CONFIG_${symbol}"
               exit 1
             fi
           done
+          if grep -Eq '^CONFIG_(KERNEL_DEBUG_INFO_BTF|KERNEL_DEBUG_INFO_REDUCED|TARGET_PER_DEVICE_ROOTFS)=y$' .config; then
+            echo '::error::AX6600 需要完整 DWARF、独立 BTF 和单一根文件系统'
+            exit 1
+          fi
           if grep -E '^CONFIG_PACKAGE_(luci-app-(openclash|passwall2?|dockerman|adguardhome)|dockerd|adguardhome)=y$' .config; then
             echo '::error::精简版意外选入 PLUS 软件包'
             exit 1
@@ -149,6 +152,8 @@ jobs:
 
           test -s "${factory[0]}"
           test -s "${sysupgrade[0]}"
+          grep -E '^vmlinux-btf - ' "${manifest[0]}"
+          grep -E '^luci-i18n-daeuniverse-zh-cn - ' "${manifest[0]}"
           grep -E '^honk - ' "${manifest[0]}"
           grep -E '^luci-app-honk - ' "${manifest[0]}"
           # 原厂镜像的根文件系统必须从 6 MiB 处开始。
