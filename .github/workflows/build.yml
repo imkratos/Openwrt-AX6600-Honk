@@ -94,6 +94,7 @@ jobs:
           for symbol in TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02 \
             KERNEL_DEBUG_INFO KERNEL_BPF_EVENTS KERNEL_CGROUP_BPF USE_APK \
             PACKAGE_firewall4 PACKAGE_luci-app-athena-led PACKAGE_fullconenat-sonic \
+            PACKAGE_coreutils-timeout PACKAGE_flock \
             PACKAGE_vmlinux-btf PACKAGE_kmod-sched-bpf \
             PACKAGE_kmod-veth PACKAGE_kmod-nft-queue; do
             if ! grep -Fxq "CONFIG_${symbol}=y" .config; then
