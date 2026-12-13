@@ -90,8 +90,10 @@ jobs:
           bash "$GITHUB_WORKSPACE/upstream/Scripts/Settings.sh"
           bash "$GITHUB_WORKSPACE/upstream/.github/scripts/prepare-build-host.sh"
           make defconfig -j"$(nproc)"
+          make clean -j"$(nproc)"
 
           for symbol in TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02 \
+            KERNEL_CC_OPTIMIZE_FOR_SIZE \
             KERNEL_DEBUG_INFO KERNEL_BPF_EVENTS KERNEL_CGROUP_BPF USE_APK \
             PACKAGE_firewall4 PACKAGE_luci-app-athena-led PACKAGE_fullconenat-sonic \
             PACKAGE_coreutils-timeout PACKAGE_flock \
@@ -102,6 +104,10 @@ jobs:
               exit 1
             fi
           done
+          if grep -Fxq 'CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y' .config; then
+            echo '::error::AX6600 内核必须使用体积优化以满足 6 MiB 分区限制'
+            exit 1
+          fi
           if grep -Eq '^CONFIG_(KERNEL_DEBUG_INFO_BTF|KERNEL_DEBUG_INFO_REDUCED|TARGET_PER_DEVICE_ROOTFS)=y$' .config; then
             echo '::error::AX6600 需要完整 DWARF、独立 BTF 和单一根文件系统'
             exit 1

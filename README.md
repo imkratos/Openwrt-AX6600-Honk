@@ -1,6 +1,6 @@
 # OpenWrt AX6600 Honk 精简版
 
-为京东云雅典娜 AX6600（RE-CS-02、IPQ6010）自动编译 OpenWrt。沿用 [原项目](https://github.com/ones20250/Openwrt-AX6600) 的设备配置、PURE 基础包、Wi-Fi 设置和编译脚本，预装 Honk、LuCI 管理界面和 Doona。为满足 6 MiB 内核分区限制，固件从同次编译的内核生成独立 BTF，存放在 `/usr/lib/debug/boot/vmlinux`，Honk 初始状态为关闭，可在 LuCI 中配置后启用。
+为京东云雅典娜 AX6600（RE-CS-02、IPQ6010）自动编译 OpenWrt。沿用 [原项目](https://github.com/ones20250/Openwrt-AX6600) 的设备配置、PURE 基础包、Wi-Fi 设置和编译脚本，预装 Honk、LuCI 管理界面和 Doona。为满足 6 MiB 内核分区限制，内核采用体积优化，固件从同次编译的内核生成独立 BTF，存放在 `/usr/lib/debug/boot/vmlinux`，Honk 初始状态为关闭，可在 LuCI 中配置后启用。
 
 ## 下载与编译
 
