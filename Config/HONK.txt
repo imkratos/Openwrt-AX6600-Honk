@@ -1,24 +1,14 @@
-# AX6600 的内核分区只有 6 MiB，从同次构建的 DWARF 生成独立 BTF。
+# AX6600 内核分区只有 6 MiB，从同次构建的完整 DWARF 生成独立 BTF。
+CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y
+# CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE is not set
 CONFIG_KERNEL_DEBUG_INFO=y
 # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 # CONFIG_KERNEL_DEBUG_INFO_BTF is not set
-# CONFIG_TARGET_PER_DEVICE_ROOTFS is not set
-# 内核分区受限，优先减小可启动内核镜像体积。
-CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y
-# CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE is not set
-CONFIG_PACKAGE_vmlinux-btf=y
-CONFIG_USE_APK=y
 CONFIG_KERNEL_BPF_EVENTS=y
 CONFIG_KERNEL_CGROUP_BPF=y
-CONFIG_PACKAGE_kmod-veth=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-sched-bpf=y
-CONFIG_PACKAGE_kmod-nf-conntrack=y
-CONFIG_PACKAGE_kmod-nft-queue=y
-CONFIG_PACKAGE_libstdcpp=y
-CONFIG_PACKAGE_v2ray-geoip=y
-CONFIG_PACKAGE_v2ray-geosite=y
-CONFIG_PACKAGE_ca-bundle=y
-# luci-lib-daeuniverse 依赖这两个系统包，Honk 源不提供。
-CONFIG_PACKAGE_coreutils-timeout=y
-CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_vmlinux-btf=y
+
+# 其余依赖由官方软件包的 DEPENDS 自动选入。
+CONFIG_PACKAGE_honk=y
+CONFIG_PACKAGE_luci-app-honk=y
+CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y
