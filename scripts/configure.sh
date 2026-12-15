@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+upstream="$GITHUB_WORKSPACE/upstream"
+cat "$upstream/Config/IPQ60XX-WIFI-YES.txt" "$upstream/Config/GENERAL_AX6600.txt" > .config
+case "$WRT_PROFILE" in
+  PLUS) cat "$upstream/Config/GENERAL_AX6600_PLUS.txt" >> .config ;;
+  HONK) cat "$GITHUB_WORKSPACE/Config/HONK.txt" >> .config ;;
+  PURE) ;;
+  *) exit 1 ;;
+esac
+bash "$upstream/.github/scripts/prepare-i2c-tools.sh"
+bash "$upstream/Scripts/Settings.sh"
+bash "$upstream/.github/scripts/prepare-build-host.sh"
+
+# 仅允许覆盖插件。用源码自带的 kconfig.pl 合并，后写的同名项生效。
+{
+  cat "$GITHUB_WORKSPACE/Config/Plugins.config"
+  printf '\n%s\n' "${PLUGIN_OVERRIDES:-}" | sed 's/\\n/\n/g'
+} | awk '
+  { sub(/\r$/, "") }
+  /^[[:space:]]*(#|$)/ { next }
+  /^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=[yn]$/ { print; next }
+  { print "::error::插件格式应为 CONFIG_PACKAGE_包名=y 或 =n，第 " NR " 行有误" > "/dev/stderr"; exit 1 }
+' > .plugins
+perl scripts/kconfig.pl .plugins > .plugins.final
+perl scripts/kconfig.pl + .config .plugins.final > .config.seed
+cp .config.seed .config
+make defconfig -j"$(nproc)"
+make clean -j"$(nproc)"
+
+required=(TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02
+  PACKAGE_firewall4 PACKAGE_luci-app-athena-led PACKAGE_fullconenat-sonic
+  PACKAGE_kmod-nft-offload PACKAGE_luci-app-firewall)
+if [[ "$WRT_PROFILE" == HONK ]]; then
+  required+=(KERNEL_CC_OPTIMIZE_FOR_SIZE KERNEL_DEBUG_INFO KERNEL_BPF_EVENTS
+    KERNEL_CGROUP_BPF PACKAGE_vmlinux-btf PACKAGE_kmod-sched-bpf
+    PACKAGE_kmod-veth PACKAGE_kmod-nft-queue PACKAGE_kmod-nfnetlink-queue
+    PACKAGE_honk PACKAGE_luci-app-honk PACKAGE_luci-lib-daeuniverse
+    PACKAGE_luci-i18n-daeuniverse-zh-cn)
+  if grep -Eq '^CONFIG_KERNEL_(CC_OPTIMIZE_FOR_PERFORMANCE|DEBUG_INFO_BTF|DEBUG_INFO_REDUCED)=y$' .config; then
+    echo '::error::HONK 需要体积优化、完整 DWARF 和独立 BTF'
+    exit 1
+  fi
+elif [[ "$WRT_PROFILE" == PLUS ]]; then
+  for app in openclash passwall2 dockerman adguardhome wolultra partexp; do
+    if grep -Fxq "CONFIG_PACKAGE_luci-app-$app=y" .config.seed; then
+      required+=("PACKAGE_luci-app-$app")
+    fi
+  done
+fi
+for symbol in "${required[@]}"; do
+  grep -Fxq "CONFIG_$symbol=y" .config || { echo "::error::未启用 CONFIG_$symbol"; exit 1; }
+done
+
+while IFS= read -r setting; do
+  if ! grep -Fxq "$setting" .config; then
+    echo "::error::插件配置未生效，请检查软件源、包名和依赖关系 — $setting"
+    exit 1
+  fi
+done < .plugins.final

@@ -1,0 +1,2 @@
+# 追加到固件源码的 feeds.conf.default，保留原有的 IPQ 软件源。
+# src-git myplugins https://github.com/OWNER/REPO.git;main
