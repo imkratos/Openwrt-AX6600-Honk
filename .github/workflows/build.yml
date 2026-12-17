@@ -30,8 +30,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      source_commit: ${{ steps.source.outputs.commit }}
+      build_date: ${{ steps.source.outputs.date }}
     env:
       WRT_IP: 192.168.10.1
       WRT_SSID: OWRT
@@ -96,7 +97,7 @@ jobs:
             https://github.com/ones20250/immortalwrt_ipq.git wrt
           cd wrt
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "WRT_DATE=$(date +%y.%m.%d-%H.%M.%S)" >> "$GITHUB_ENV"
+          echo "date=$(date +%y.%m.%d-%H.%M.%S)" >> "$GITHUB_OUTPUT"
 
           if [[ -f scripts/projectsmirrors.json ]]; then
             jq -e --tab 'del(.[][] | select(test("[.]cn/|tencent|aliyun")))' \
@@ -182,17 +183,52 @@ jobs:
           path: release/
           if-no-files-found: error
 
-      - name: 发布到 GitHub Releases
-        if: inputs.config_only != true && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  publish:
+    needs: build
+    if: inputs.config_only != true && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: ax6600-release-latest
+    env:
+      WRT_PROFILE: ${{ inputs.profile || 'HONK' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: AX6600-${{ env.WRT_PROFILE }}-firmware
+          path: release/
+
+      - name: 发布最新固件并清理历史版本
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
+          WRT_DATE: ${{ needs.build.outputs.build_date }}
         run: |
-          tag="${WRT_PROFILE,,}-${WRT_DATE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" release/* \
+          releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
+            --jq '.[] | select(.draft == false or .tag_name == "ax6600-pending") | .tag_name')
+
+          # 草稿上传完成前保留当前固件。草稿发布时才会创建 Git 标签。
+          if grep -Fxq ax6600-pending <<< "$releases"; then
+            gh release delete ax6600-pending --yes
+          fi
+          gh release create ax6600-pending --draft release/* \
             --target "$GITHUB_SHA" \
             --title "AX6600 ${WRT_PROFILE} ${WRT_DATE}" \
             --notes "适用设备为京东云雅典娜 AX6600（RE-CS-02）。预装插件见附件中的 manifest。
 
           固件源码提交：${SOURCE_COMMIT}
           编译记录：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          if grep -Fxq latest <<< "$releases"; then
+            gh release delete latest --yes
+          fi
+          gh release edit ax6600-pending --tag latest --target "$GITHUB_SHA" --draft=false --latest
+          # 已存在的标签不会随 --target 移动。
+          gh api --silent --method PATCH 'repos/{owner}/{repo}/git/refs/tags/latest' \
+            -f sha="$GITHUB_SHA" -F force=true
+
+          while IFS= read -r tag; do
+            case "$tag" in ''|latest|ax6600-pending) continue ;; esac
+            gh release delete --yes --cleanup-tag -- "$tag"
+          done <<< "$releases"

@@ -2,7 +2,7 @@
 
 适用于 **RE-CS-02**（IPQ6010，`qualcommax/ipq60xx`）。可直接下载已发布的固件，也可以在 GitHub Actions 里选版本、增删插件，编译自己的固件。
 
-[下载固件](https://github.com/imkratos/Openwrt-AX6600-Honk/releases) · [运行编译](https://github.com/imkratos/Openwrt-AX6600-Honk/actions/workflows/build.yml) · [自定义插件](#自定义插件) · [首次使用](#首次使用) · [刷机与救砖指南](https://github.com/ones20250/Openwrt-AX6600/blob/main/Docs/刷机救砖教程.md)
+[下载固件](https://github.com/imkratos/Openwrt-AX6600-Honk/releases/latest) · [运行编译](https://github.com/imkratos/Openwrt-AX6600-Honk/actions/workflows/build.yml) · [自定义插件](#自定义插件) · [首次使用](#首次使用) · [刷机与救砖指南](https://github.com/ones20250/Openwrt-AX6600/blob/main/Docs/刷机救砖教程.md)
 
 ## 选择版本
 
@@ -16,7 +16,7 @@ HONK 和 PLUS 都从 PURE 扩展，PLUS 默认不含 Honk。每次构建实际�
 
 ## 下载与刷机
 
-- **下载已发布版本** · 在 [Releases](https://github.com/imkratos/Openwrt-AX6600-Honk/releases) 按版本和日期选择，展开 **Assets**。
+- **下载已发布版本** · 打开[最新 Release](https://github.com/imkratos/Openwrt-AX6600-Honk/releases/latest)，核对标题中的固件版本和日期，展开 **Assets**。
 - **下载自己编译的版本** · 打开对应的 [Actions 运行记录](https://github.com/imkratos/Openwrt-AX6600-Honk/actions/workflows/build.yml)，从 **Artifacts** 下载 `AX6600-版本-firmware` 并解压。非默认分支的固件只在这里提供。
 
 | 文件 | 用途 |
@@ -37,7 +37,7 @@ HONK 和 PLUS 都从 PURE 扩展，PLUS 默认不含 Honk。每次构建实际�
 3. 首次改插件时，建议勾选 **仅验证配置**。成功后下载 `AX6600-版本-config`，打开其中的配置文件，搜索目标包名确认设置。
 4. 确认后再次运行，使用相同的版本和临时配置，取消勾选 **仅验证配置**。编译完成后从 **Artifacts** 下载固件。
 
-这套工作流进入默认分支后，每天北京时间 **02:00** 自动编译 HONK。默认分支上通过镜像校验的完整构建会发布到 Releases。仅验证配置时不生成固件，也不发布。
+每天北京时间 **02:00** 自动编译 HONK。默认分支上通过镜像校验的完整构建（包括手动编译）共用一个 `latest` 标签。每次发布后只保留最新一次构建的 Release，自动删除历史 Release 和对应标签。仅验证配置时不生成固件，也不发布。
 
 ## 自定义插件
 
