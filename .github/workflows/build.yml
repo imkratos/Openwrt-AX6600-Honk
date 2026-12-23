@@ -3,7 +3,7 @@ run-name: AX6600 ${{ inputs.profile || 'HONK' }} Â· ${{ inputs.config_only && 'é
 
 on:
   schedule:
-    - cron: '07 18 * * *'
+    - cron: '07 11 * * *'
   workflow_dispatch:
     inputs:
       profile:
