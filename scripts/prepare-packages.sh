@@ -1,28 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 在 wrt/ 下运行。更新 feeds 前先补充软件源。
-printf '\n' >> feeds.conf.default
-cat "$GITHUB_WORKSPACE/feeds.conf.extra" >> feeds.conf.default
-if [[ "$WRT_PROFILE" == PLUS ]]; then
-  echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages' >> feeds.conf.default
-fi
+# 使用 PURE 启用的 feeds。关闭的软件源也不能参与 Kconfig 扫描。
+{
+  cat feeds.conf.default
+  printf '\n'
+  cat "$GITHUB_WORKSPACE/feeds.conf.extra"
+} | awk '
+  FNR == NR {
+    if (/^CONFIG_FEED_[[:alnum:]_]+[[:space:]]*=n[[:space:]]*$/) {
+      feed = $0
+      sub(/^CONFIG_FEED_/, "", feed)
+      sub(/[[:space:]]*=n[[:space:]]*$/, "", feed)
+      disabled[feed] = 1
+    }
+    next
+  }
+  $1 !~ /^src-/ || !($2 in disabled)
+' "$GITHUB_WORKSPACE/upstream/Config/GENERAL_AX6600.txt" - > feeds.conf
 ./scripts/feeds update -a
-
-# 替换 feeds 中已有插件的源码可放在这里，安装时会建立对应链接。
 ./scripts/feeds install -a
 ./scripts/feeds install -f python3-pysocks python3-unidecode
 
-# 安装 feeds 后加入外部插件，再统一由 .config 选择。
-case "$WRT_PROFILE" in
-  PLUS)
-    (cd package && bash -e "$GITHUB_WORKSPACE/upstream/Scripts/Packages.sh")
-    ;;
-  HONK)
-    # 只取 Honk 和 LuCI，避免引入其他内核的预制 BTF。
-    cp -R "$GITHUB_WORKSPACE/daeuniverse"/{honk,luci-app-honk,luci-lib-daeuniverse} package/
-    cp -R "$GITHUB_WORKSPACE/package/vmlinux-btf" package/
-    ;;
-  PURE) ;;
-  *) echo "未知固件版本 $WRT_PROFILE" >&2; exit 1 ;;
-esac
+# 只将 HONK 需要的官方包加入本地 feed，BTF 由同次 AX6600 构建生成。
+honk_feed="$RUNNER_TEMP/ax6600-honk-feed"
+mkdir -p "$honk_feed"
+for package in honk honk-geodata luci-app-honk luci-lib-daeuniverse; do
+  ln -sfn "$GITHUB_WORKSPACE/daeuniverse/$package" "$honk_feed/$package"
+done
+cp -R "$GITHUB_WORKSPACE/package/vmlinux-btf" package/
+
+printf '\nsrc-link daeuniverse %s\n' "$honk_feed" >> feeds.conf
+./scripts/feeds update daeuniverse
+./scripts/feeds install -p daeuniverse honk honk-geodata luci-app-honk luci-lib-daeuniverse

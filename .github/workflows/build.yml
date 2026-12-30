@@ -1,16 +1,11 @@
-name: 编译 AX6600 OpenWrt
-run-name: AX6600 ${{ inputs.profile || 'HONK' }} · ${{ inputs.config_only && '验证配置' || '编译固件' }}
+name: 编译 AX6600 PURE + HONK
+run-name: AX6600 PURE + HONK · ${{ inputs.config_only && '验证配置' || '编译固件' }}
 
 on:
   # schedule:
   #   - cron: '07 11 * * *'
   workflow_dispatch:
     inputs:
-      profile:
-        description: 固件版本
-        type: choice
-        options: [HONK, PURE, PLUS]
-        default: HONK
       plugins:
         description: '临时插件配置，例如 CONFIG_PACKAGE_luci-app-ttyd=y，多项用 \n 分隔'
         type: string
@@ -23,12 +18,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ax6600-${{ inputs.profile || 'HONK' }}-${{ github.ref }}-${{ inputs.config_only == true }}
+  group: ax6600-honk-${{ github.ref }}-${{ inputs.config_only == true }}
   cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       source_commit: ${{ steps.source.outputs.commit }}
       build_date: ${{ steps.source.outputs.date }}
@@ -37,8 +32,14 @@ jobs:
       WRT_SSID: OWRT
       WRT_WORD: '12345678'
       WRT_NAME: OWRT
-      WRT_MARK: ${{ inputs.profile || 'HONK' }}
-      WRT_PROFILE: ${{ inputs.profile || 'HONK' }}
+      WRT_MARK: HONK
+      WRT_PROFILE: PURE
+      WRT_TARGET: qualcommax
+      WRT_CONFIG: IPQ60XX-WIFI-YES
+      WRT_PACKAGE: ''
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
       TZ: Asia/Shanghai
 
     steps:
@@ -50,27 +51,31 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ones20250/Openwrt-AX6600
-          ref: c25bf2a46c304a05efce49e8048da22935baefd4
+          ref: 1c9796ae5d2d4c79a3caf4e4e980ee429a4d573c
           path: upstream
           persist-credentials: false
 
       - name: 获取 Honk 官方 OpenWrt 包
-        if: env.WRT_PROFILE == 'HONK'
         uses: actions/checkout@v7
         with:
           repository: daeuniverse/openwrt-packages
-          ref: 2feceaca37f9f54754a95a574a86220f508854ac
+          ref: dc6714316c6a56522da8395e6c18e6122541954e
           path: daeuniverse
           persist-credentials: false
 
       - name: 获取 Honk 核心源码
-        if: env.WRT_PROFILE == 'HONK'
         uses: actions/checkout@v7
         with:
           repository: daeuniverse/honk
-          ref: f7415d0ac505e330cf22bda562719d396e6b9a26 # v0.1.0-beta.7
+          ref: a0d602b353ab565babcc724d18dbaa9d49783c53 # v0.1.0-beta.8
           path: daeuniverse/honk/src
           persist-credentials: false
+
+      - name: 释放编译磁盘空间
+        if: inputs.config_only != true
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift
+          df -h . /mnt
 
       - name: 安装编译依赖
         env:
@@ -78,11 +83,11 @@ jobs:
         run: |
           sudo apt-get -qq update
           sudo apt-get install -y --no-install-recommends \
-            pahole bc bison build-essential bzip2 ca-certificates ccache clang \
-            cmake cpio curl device-tree-compiler file flex g++-multilib gawk \
+            bc binutils bison build-essential bzip2 ca-certificates ccache clang \
+            cmake cpio curl device-tree-compiler dos2unix file flex g++-multilib gawk \
             gcc-multilib genisoimage gettext git jq libbpf-dev libclang-dev \
             libdw-dev libelf-dev libncurses-dev libssl-dev lld llvm ninja-build \
-            patch perl pkgconf python3 python3-cryptography python3-dev \
+            pahole patch perl pkgconf python3 python3-cryptography python3-dev \
             python3-packaging python3-pyelftools python3-setuptools qemu-utils \
             rsync swig unzip wget xz-utils zlib1g-dev zstd
           sudo apt-get clean
@@ -96,7 +101,9 @@ jobs:
             https://github.com/ones20250/immortalwrt_ipq.git wrt
           cd wrt
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "date=$(date +%y.%m.%d-%H.%M.%S)" >> "$GITHUB_OUTPUT"
+          build_date=$(date +%y.%m.%d-%H.%M.%S)
+          echo "date=$build_date" >> "$GITHUB_OUTPUT"
+          echo "WRT_DATE=$build_date" >> "$GITHUB_ENV"
 
           if [[ -f scripts/projectsmirrors.json ]]; then
             jq -e --tab 'del(.[][] | select(test("[.]cn/|tencent|aliyun")))' \
@@ -112,16 +119,13 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/scripts/configure.sh"
           mkdir -p "$GITHUB_WORKSPACE/release"
-          cp .config "$GITHUB_WORKSPACE/release/Config-AX6600-$WRT_PROFILE.txt"
-          if [[ -s "$GITHUB_WORKSPACE/package-versions.txt" ]]; then
-            cp "$GITHUB_WORKSPACE/package-versions.txt" "$GITHUB_WORKSPACE/release/"
-          fi
+          cp .config "$GITHUB_WORKSPACE/release/Config-AX6600-HONK.txt"
 
       - name: 上传验证配置
         if: inputs.config_only == true
         uses: actions/upload-artifact@v7
         with:
-          name: AX6600-${{ env.WRT_PROFILE }}-config
+          name: AX6600-HONK-config
           path: release/
           if-no-files-found: error
 
@@ -131,40 +135,56 @@ jobs:
         with:
           path: |
             wrt/.ccache
-            wrt/staging_dir/host*
-            wrt/staging_dir/tool*
-          key: ax6600-${{ env.WRT_PROFILE }}-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('release/Config-*.txt') }}
+            wrt/dl
+          key: ax6600-honk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('release/Config-AX6600-HONK.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ax6600-honk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('release/Config-AX6600-HONK.txt') }}-
+            ax6600-honk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: 安装 Honk 构建工具链
+        if: inputs.config_only != true
+        working-directory: daeuniverse/honk/src
+        run: bash "$GITHUB_WORKSPACE/scripts/prepare-honk.sh"
 
       - name: 下载依赖并编译固件
         if: inputs.config_only != true
         working-directory: wrt
         run: |
           bash "$GITHUB_WORKSPACE/upstream/.github/scripts/prepare-rust.sh"
-          if [[ "$WRT_PROFILE" == HONK ]]; then
-            bash "$GITHUB_WORKSPACE/scripts/prepare-honk.sh"
-          fi
           make download -j"$(nproc)"
           make -j"$(nproc)" || make -j1 V=s
+          CCACHE_DIR="$PWD/.ccache" ccache --show-stats
 
       - name: 校验镜像并生成校验和
         if: inputs.config_only != true
         run: |
           target=wrt/bin/targets/qualcommax/ipq60xx
+          shopt -s nullglob
           factory=("$target"/*-jdcloud_re-cs-02-squashfs-factory.bin)
           sysupgrade=("$target"/*-jdcloud_re-cs-02-squashfs-sysupgrade.bin)
           manifest=("$target"/*-jdcloud_re-cs-02*.manifest)
-          if [[ ! -f "${manifest[0]}" ]]; then
+          if (( ${#manifest[@]} == 0 )); then
+            # OpenWrt may use the target name for a shared manifest.
             manifest=("$target"/*.manifest)
           fi
-
-          test -s "${factory[0]}"
-          test -s "${sysupgrade[0]}"
-          test -s "${manifest[0]}"
-          if [[ "$WRT_PROFILE" == HONK ]]; then
-            for pkg in vmlinux-btf honk luci-app-honk luci-lib-daeuniverse luci-i18n-daeuniverse-zh-cn; do
-              grep -E "^${pkg} - " "${manifest[0]}" || { echo "::error::缺少 $pkg"; exit 1; }
-            done
+          if (( ${#factory[@]} != 1 || ${#sysupgrade[@]} != 1 || ${#manifest[@]} != 1 )); then
+            echo '::error::AX6600 应各生成一个 factory、sysupgrade 和 manifest 文件'
+            exit 1
           fi
+          for file in "${factory[0]}" "${sysupgrade[0]}" "${manifest[0]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::产物为空 $file"
+              exit 1
+            fi
+          done
+          for pkg in vmlinux-btf honk honk-geodata v2ray-geoip v2ray-geosite \
+            luci-app-honk luci-lib-daeuniverse luci-i18n-daeuniverse-zh-cn; do
+            if ! grep -q "^${pkg} - " "${manifest[0]}"; then
+              echo "::error::固件 manifest 缺少 $pkg"
+              exit 1
+            fi
+          done
+
           # 原厂镜像的根文件系统必须从 6 MiB 处开始。
           if [[ $(dd if="${factory[0]}" bs=1 skip=$((6 * 1024 * 1024)) count=4 status=none) != hsqs ]]; then
             echo '::error::Factory 镜像的 SquashFS 偏移与 AX6600 分区布局不符'
@@ -178,23 +198,21 @@ jobs:
         if: inputs.config_only != true
         uses: actions/upload-artifact@v7
         with:
-          name: AX6600-${{ env.WRT_PROFILE }}-firmware
+          name: AX6600-HONK-firmware
           path: release/
           if-no-files-found: error
 
   publish:
     needs: build
     if: inputs.config_only != true && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency: ax6600-release-latest
-    env:
-      WRT_PROFILE: ${{ inputs.profile || 'HONK' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: AX6600-${{ env.WRT_PROFILE }}-firmware
+          name: AX6600-HONK-firmware
           path: release/
 
       - name: 发布最新固件并清理历史版本
@@ -213,7 +231,7 @@ jobs:
           fi
           gh release create ax6600-pending --draft release/* \
             --target "$GITHUB_SHA" \
-            --title "AX6600 ${WRT_PROFILE} ${WRT_DATE}" \
+            --title "AX6600 PURE + HONK ${WRT_DATE}" \
             --notes "适用设备为京东云雅典娜 AX6600（RE-CS-02）。预装插件见附件中的 manifest。
 
           固件源码提交：${SOURCE_COMMIT}

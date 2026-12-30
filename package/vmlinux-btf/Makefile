@@ -11,7 +11,7 @@ define Package/vmlinux-btf
   SECTION:=kernel
   CATEGORY:=Kernel modules
   TITLE:=Detached BTF for AX6600
-  DEPENDS:=+kernel
+  EXTRA_DEPENDS:=kernel (=$(subst -rc,_rc,$(LINUX_VERSION))~$(LINUX_VERMAGIC)-r$(LINUX_RELEASE))
 endef
 
 define Build/Compile
