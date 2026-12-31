@@ -69,4 +69,8 @@ if grep -Fxq 'CONFIG_PACKAGE_zmesh-agent=y' .config; then
     echo '::error::AX6600 的 zmesh-agent 需要 WSC 用于 ZMesh 有线配对'
     exit 1
   fi
+  grep -Fxq 'CONFIG_WIFI_SCRIPTS_WPS_BUTTON_DISABLED=y' .config || {
+    echo '::error::AX6600 的 MESH 键需要由 zmesh-agent 接管'
+    exit 1
+  }
 fi

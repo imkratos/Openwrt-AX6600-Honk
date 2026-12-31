@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+[ "$BUTTON" = "wps" ] && [ "$ACTION" = "released" ] || exit 0
+held_seconds=${SEEN:-0}
+case "$held_seconds" in
+	*[!0-9]*) exit 0 ;;
+esac
+[ "$held_seconds" -ge 3 ] || exit 0
+
+[ -x /usr/sbin/zmesh-agent ] || exit 0
+/etc/init.d/zmesh-agent start || exit 1
+/etc/init.d/zmesh-agent running || exit 0
+/usr/sbin/zmesh-agent --open-pair 120 >/dev/null || exit 1
+logger -t zmesh-agent "MESH button held for ${held_seconds}s, wired pairing window opened for 120 seconds"

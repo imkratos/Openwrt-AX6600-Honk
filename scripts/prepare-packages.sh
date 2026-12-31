@@ -45,9 +45,11 @@ printf '\nsrc-link easytier %s\n' "$easytier_feed" >> feeds.conf
 ./scripts/feeds update easytier
 ./scripts/feeds install -p easytier luci-app-easytier easytier-noweb
 
-# ZWRT 的独立受控端走 AX6600 本机的 OpenWrt/mac80211 后端。
+# AX6600 通过实体 MESH 键开启 ZMesh 有线配对。
 zmesh_feed="$GITHUB_WORKSPACE/zwrt/package/fxfall/zmesh-agent"
-patch --batch --forward -d "$zmesh_feed" -p1 < "$GITHUB_WORKSPACE/patches/zmesh-agent-opt-in.patch"
+patch --batch --forward -d "$zmesh_feed" -p1 < "$GITHUB_WORKSPACE/patches/zmesh-agent-wired.patch"
+cp "$GITHUB_WORKSPACE/package/zmesh-agent/ax6600-mesh-button" \
+  "$GITHUB_WORKSPACE/package/zmesh-agent/ax6600-zmesh.config" "$zmesh_feed/zmesh-agent/files/"
 printf '\nsrc-link zmesh %s\n' "$zmesh_feed" >> feeds.conf
 ./scripts/feeds update zmesh
 ./scripts/feeds install -p zmesh zmesh-agent

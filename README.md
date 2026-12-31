@@ -82,37 +82,26 @@ HONK 已包含核心和管理界面，无需重复执行[官方安装指南](htt
 
 ### 将 AX6600 接入 ZWRT 主控
 
-固件预装 `zmesh-agent`，服务默认不运行。以下步骤适用于有线回程，由 ZWRT 上的 `zmeshd` 发现节点并下发无线配置。首次配对请用网线管理 AX6600，因为配置下发可能重载无线。
+固件预装 `zmesh-agent` 并默认开机启动。Mesh 回程使用网线，AX6600 的 Wi-Fi 可继续作为客户端接入点，由 ZWRT 主控下发配置。首次配对请用网线管理 AX6600，因为配置下发可能重载无线。
 
 1. 先把 AX6600 配置为桥接 AP。给它分配与主控同网段且不冲突的管理地址，关闭节点 LAN 上的 DHCP 和 IPv6 RA/DHCPv6 服务。用网线连接主控 LAN 和 AX6600 LAN，确认两端处在同一二层网络，并启用 AX6600 上要纳管的无线 AP。
-2. 在 AX6600 上通过 SSH 启用受控端。`br-lan` 是默认网桥，若已重命名，请在下方替换。
-
-   ```sh
-   /usr/sbin/zmesh-agent --list-backends
-   touch /etc/config/zmesh
-   uci set zmesh.global=zmesh
-   uci set zmesh.global.agent_enabled='1'
-   uci set zmesh.global.bridge='br-lan'
-   uci commit zmesh
-   /etc/init.d/zmesh-agent enable
-   /etc/init.d/zmesh-agent restart
-   ```
-
-3. 在 ZWRT 的 ZMesh 页面配置主控 Wi-Fi 名称和密码，然后在主控上打开 120 秒配对窗口。
+2. 在 ZWRT 的 ZMesh 页面配置主控 Wi-Fi 名称和密码。按住 AX6600 上的 **MESH** 键至少 3 秒后松开，然后在 120 秒内打开主控的配对窗口。
 
    ```sh
    zmesh-ctl pair start
    zmesh-ctl nodes
    ```
 
-4. 在主控的节点列表中核对 AX6600 的 `br-lan` MAC，并确认节点的 AP 已应用主控配置。在 AX6600 上可用 `cat /tmp/zmesh-agent/status.json` 查看 `backend`、`controller_mac` 和 `configured`，用 `logread -e zmesh-agent` 排查失败。
+3. 在主控的节点列表中核对 AX6600 的 `br-lan` MAC，并确认节点的 AP 已应用主控配置。在 AX6600 上可用 `cat /tmp/zmesh-agent/status.json` 查看 `backend`、`controller_mac` 和 `configured`，用 `logread -e zmesh-agent` 排查失败。
 
-如需停止纳管，在 AX6600 上将 `zmesh.global.agent_enabled` 设为 `0`，执行 `uci commit zmesh` 和 `/etc/init.d/zmesh-agent stop`。已下发的无线配置需在节点上按需恢复。
+配对成功后，节点会保存主控 MAC，重启后可重新连接同一个主控。更换主控时，先在节点在线的情况下从主控解绑，再长按 MESH 键配对。若旧主控已不可用，在 AX6600 上删除 `/etc/zmesh-controller`，执行 `/etc/init.d/zmesh-agent restart`，然后长按 MESH 键。解绑后，已下发的 Wi-Fi 配置可在节点上按需修改。若把默认网桥 `br-lan` 改成了其他名字，可在 `zmesh.global.bridge` 中设置实际网桥。
+
+如需停用受控端，将 `zmesh.global.agent_enabled` 设为 `0`，执行 `uci commit zmesh` 和 `/etc/init.d/zmesh-agent stop`。再次启用时将该选项设为 `1` 并提交配置，然后长按 MESH 键。已下发的无线配置需在节点上按需恢复。
 
 ## 构建来源与维护
 
 - **固件与设备** · [工作流](.github/workflows/build.yml) 跟进 [immortalwrt_ipq 的 owrt 分支](https://github.com/ones20250/immortalwrt_ipq/tree/owrt)，固定使用 [Openwrt-AX6600 的设备配置和脚本](https://github.com/ones20250/Openwrt-AX6600/tree/1c9796ae5d2d4c79a3caf4e4e980ee429a4d573c)。工作流参考 [zwrt-actions](https://github.com/imkratos/zwrt-actions)，使用独立的 HONK 软件源、源码缓存和固件清单校验。
 - **Honk** · [HONK 配置](Config/HONK.txt) 通过 OpenWrt 包依赖选入 [Honk 核心](https://github.com/daeuniverse/honk/tree/v0.1.0-beta.8) 和[官方包定义](https://github.com/daeuniverse/openwrt-packages/tree/dc6714316c6a56522da8395e6c18e6122541954e)。升级时同步核对两份源码的提交和[编译工具链](scripts/prepare-honk.sh)。
 - **组网插件** · EasyTier 使用固定提交的 [官方 OpenWrt 包](https://github.com/EasyTier/luci-app-easytier/tree/309d79da3c7672ee7ad68e91def2393e0f19cc28)。升级 EasyTier 时同步更新构建工作流中的提交和 [ARM64 核心下载校验值](patches/easytier-build.patch)。Tailscale 核心、Community LuCI 和中文包来自 ImmortalWrt feeds，实际版本见构建产物中的 manifest。
-- **ZMesh** · `zmesh-agent` 来自固定提交的 [ZWRT 受控端包](https://github.com/fxfall/ZWRT/tree/cd3c1afae15d73504d48dd19ca2ae8ddf6ff5c13/package/fxfall/zmesh-agent)。升级时核对 [服务启用补丁](patches/zmesh-agent-opt-in.patch)、OpenWrt/mac80211 后端和 WSC 配对流程。
+- **ZMesh** · `zmesh-agent` 来自固定提交的 [ZWRT 受控端包](https://github.com/fxfall/ZWRT/tree/cd3c1afae15d73504d48dd19ca2ae8ddf6ff5c13/package/fxfall/zmesh-agent)。升级时核对 [有线配对补丁](patches/zmesh-agent-wired.patch)、OpenWrt/mac80211 后端和 MESH 键处理脚本。
 - **内核与 BTF** · AX6600 的内核分区大小为 6 MiB。构建时启用内核体积优化，从同次编译的内核生成[独立 BTF](package/vmlinux-btf/Makefile)，安装到 `/usr/lib/debug/boot/vmlinux`。发布前检查 factory 镜像中的 SquashFS 是否从 6 MiB 处开始。
