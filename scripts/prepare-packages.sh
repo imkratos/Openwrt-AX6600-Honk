@@ -45,5 +45,12 @@ printf '\nsrc-link easytier %s\n' "$easytier_feed" >> feeds.conf
 ./scripts/feeds update easytier
 ./scripts/feeds install -p easytier luci-app-easytier easytier-noweb
 
+# ZWRT 的独立受控端走 AX6600 本机的 OpenWrt/mac80211 后端。
+zmesh_feed="$GITHUB_WORKSPACE/zwrt/package/fxfall/zmesh-agent"
+patch --batch --forward -d "$zmesh_feed" -p1 < "$GITHUB_WORKSPACE/patches/zmesh-agent-opt-in.patch"
+printf '\nsrc-link zmesh %s\n' "$zmesh_feed" >> feeds.conf
+./scripts/feeds update zmesh
+./scripts/feeds install -p zmesh zmesh-agent
+
 # 用 LuCI 的 UCI 开关关闭全新安装的 Tailscale，旧配置缺少该选项时沿用原行为。
 patch --batch --forward -d feeds/packages/net/tailscale -p1 < "$GITHUB_WORKSPACE/patches/tailscale-default-disabled.patch"

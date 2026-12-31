@@ -59,3 +59,14 @@ while IFS= read -r setting; do
   echo "::error::插件配置未生效，请检查软件源、包名和依赖关系 — $setting"
   exit 1
 done < .plugins.final
+
+if grep -Fxq 'CONFIG_PACKAGE_zmesh-agent=y' .config; then
+  grep -Fxq 'CONFIG_ZMESH_AGENT_MOD_ZWRT=y' .config || {
+    echo '::error::AX6600 的 zmesh-agent 需要 OpenWrt/mac80211 后端'
+    exit 1
+  }
+  if grep -Fxq 'CONFIG_ZMESH_AGENT_NO_WSC=y' .config; then
+    echo '::error::AX6600 的 zmesh-agent 需要 WSC 用于 ZMesh 有线配对'
+    exit 1
+  fi
+fi

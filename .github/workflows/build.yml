@@ -79,6 +79,15 @@ jobs:
           path: easytier
           persist-credentials: false
 
+      - name: 获取 ZWRT 受控端源码
+        uses: actions/checkout@v7
+        with:
+          repository: fxfall/ZWRT
+          ref: cd3c1afae15d73504d48dd19ca2ae8ddf6ff5c13
+          path: zwrt
+          sparse-checkout: package/fxfall/zmesh-agent
+          persist-credentials: false
+
       - name: 释放编译磁盘空间
         if: inputs.config_only != true
         run: |
@@ -193,7 +202,8 @@ jobs:
             fi
           done
           for pkg in luci-app-easytier easytier-noweb luci-i18n-easytier-zh-cn \
-            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn; do
+            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
+            zmesh-agent; do
             if grep -Fxq "CONFIG_PACKAGE_${pkg}=y" wrt/.config; then
               if ! grep -q "^${pkg} - " "${manifest[0]}"; then
                 echo "::error::固件 manifest 缺少 $pkg"
