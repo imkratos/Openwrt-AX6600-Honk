@@ -1,6 +1,6 @@
 # 京东云雅典娜 AX6600 · PURE + HONK
 
-适用于 **RE-CS-02**（IPQ6010，`qualcommax/ipq60xx`）。本项目构建 **PURE + HONK** 固件，基于 [Openwrt-AX6600](https://github.com/ones20250/Openwrt-AX6600) 的 PURE 配置，预装 Honk v0.1.0-beta.8、中文 LuCI 管理界面、内置 Doona 和 GeoIP/GeoSite 数据。可以下载已发布的固件，也可以在 GitHub Actions 中自定义插件。
+适用于 **RE-CS-02**（IPQ6010，`qualcommax/ipq60xx`）。本项目构建 **PURE + HONK** 固件，基于 [Openwrt-AX6600](https://github.com/ones20250/Openwrt-AX6600) 的 PURE 配置，预装 Honk v0.1.0-beta.8、Doona、GeoIP/GeoSite 数据，以及 EasyTier 和 Tailscale 的核心与中文 LuCI 界面。可以下载已发布的固件，也可以在 GitHub Actions 中自定义插件。
 
 [下载固件](https://github.com/imkratos/Openwrt-AX6600-Honk/releases/latest) · [运行编译](https://github.com/imkratos/Openwrt-AX6600-Honk/actions/workflows/build.yml) · [自定义插件](#自定义插件) · [首次使用](#首次使用) · [刷机与救砖指南](https://github.com/ones20250/Openwrt-AX6600/blob/main/Docs/刷机救砖教程.md)
 
@@ -50,6 +50,8 @@ CONFIG_PACKAGE_luci-app-ttyd=y\nCONFIG_PACKAGE_luci-app-samba4=n
 
 **上游 PURE 配置 → HONK 配置 → 仓库插件配置 → 本次手动输入**
 
+要完全关闭 EasyTier，将 `luci-app-easytier` 和 `easytier-noweb` 两项都设为 `n`。要完全关闭 Tailscale，将 `tailscale`、`luci-app-tailscale-community` 和 `luci-i18n-tailscale-community-zh-cn` 三项都设为 `n`。
+
 <details>
 <summary>添加第三方软件源，或排查「插件配置未生效」</summary>
 
@@ -71,8 +73,16 @@ CONFIG_PACKAGE_luci-app-ttyd=y\nCONFIG_PACKAGE_luci-app-samba4=n
 
 HONK 已包含核心和管理界面，无需重复执行[官方安装指南](https://daeuniverse.org/zh-CN/openwrt/)中的 APK 安装命令。本项目不预置 daeuniverse APK 源，Honk 默认随固件更新。
 
+### 启用 EasyTier 和 Tailscale
+
+全新刷机时，两套组网服务默认关闭。
+
+- **EasyTier** · 打开 LuCI 的 **VPN → EasyTier**，填写组网配置后启用。固件已内置 `/usr/bin/easytier-core` 和 `/usr/bin/easytier-cli`，并将 `/etc/easytier/` 纳入升级备份。
+- **Tailscale** · 打开 LuCI 的 **VPN → Tailscale**，启用服务并登录。固件将默认状态目录 `/etc/tailscale/` 纳入升级备份。从手动安装的旧固件首次迁移，或修改过 `state_file` 时，先用 `sysupgrade -l` 确认备份包含 `/etc/config/tailscale` 和实际状态文件，缺少的路径可加入 `/etc/sysupgrade.conf`。升级后在 LuCI 确认设备仍以原身份连接 Tailnet，并检查已配置的子网路由。
+
 ## 构建来源与维护
 
 - **固件与设备** · [工作流](.github/workflows/build.yml) 跟进 [immortalwrt_ipq 的 owrt 分支](https://github.com/ones20250/immortalwrt_ipq/tree/owrt)，固定使用 [Openwrt-AX6600 的设备配置和脚本](https://github.com/ones20250/Openwrt-AX6600/tree/1c9796ae5d2d4c79a3caf4e4e980ee429a4d573c)。工作流参考 [zwrt-actions](https://github.com/imkratos/zwrt-actions)，使用独立的 HONK 软件源、源码缓存和固件清单校验。
 - **Honk** · [HONK 配置](Config/HONK.txt) 通过 OpenWrt 包依赖选入 [Honk 核心](https://github.com/daeuniverse/honk/tree/v0.1.0-beta.8) 和[官方包定义](https://github.com/daeuniverse/openwrt-packages/tree/dc6714316c6a56522da8395e6c18e6122541954e)。升级时同步核对两份源码的提交和[编译工具链](scripts/prepare-honk.sh)。
+- **组网插件** · EasyTier 使用固定提交的 [官方 OpenWrt 包](https://github.com/EasyTier/luci-app-easytier/tree/309d79da3c7672ee7ad68e91def2393e0f19cc28)。升级 EasyTier 时同步更新构建工作流中的提交和 [ARM64 核心下载校验值](patches/easytier-build.patch)。Tailscale 核心、Community LuCI 和中文包来自 ImmortalWrt feeds，实际版本见构建产物中的 manifest。
 - **内核与 BTF** · AX6600 的内核分区大小为 6 MiB。构建时启用内核体积优化，从同次编译的内核生成[独立 BTF](package/vmlinux-btf/Makefile)，安装到 `/usr/lib/debug/boot/vmlinux`。发布前检查 factory 镜像中的 SquashFS 是否从 6 MiB 处开始。

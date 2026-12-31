@@ -33,3 +33,17 @@ cp -R "$GITHUB_WORKSPACE/package/vmlinux-btf" package/
 printf '\nsrc-link daeuniverse %s\n' "$honk_feed" >> feeds.conf
 ./scripts/feeds update daeuniverse
 ./scripts/feeds install -p daeuniverse honk honk-geodata luci-app-honk luci-lib-daeuniverse
+
+# EasyTier 的两个包共享仓库根目录的 version.mk。
+easytier_feed="$GITHUB_WORKSPACE/easytier"
+patch --batch --forward -d "$easytier_feed" -p1 < "$GITHUB_WORKSPACE/patches/easytier-build.patch"
+chmod +x "$easytier_feed/luci-app-easytier/root/etc/init.d/easytier"
+easytier_keep_dir="$easytier_feed/luci-app-easytier/root/lib/upgrade/keep.d"
+mkdir -p "$easytier_keep_dir"
+printf '%s\n' /etc/easytier/ > "$easytier_keep_dir/easytier"
+printf '\nsrc-link easytier %s\n' "$easytier_feed" >> feeds.conf
+./scripts/feeds update easytier
+./scripts/feeds install -p easytier luci-app-easytier easytier-noweb
+
+# 用 LuCI 的 UCI 开关关闭全新安装的 Tailscale，旧配置缺少该选项时沿用原行为。
+patch --batch --forward -d feeds/packages/net/tailscale -p1 < "$GITHUB_WORKSPACE/patches/tailscale-default-disabled.patch"

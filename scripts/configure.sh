@@ -41,8 +41,21 @@ for symbol in "${required[@]}"; do
 done
 
 while IFS= read -r setting; do
-  if ! grep -Fxq "$setting" .config; then
-    echo "::error::插件配置未生效，请检查软件源、包名和依赖关系 — $setting"
-    exit 1
+  if grep -Fxq "$setting" .config; then
+    continue
   fi
+  if [[ $setting == '# '*" is not set" ]]; then
+    symbol=${setting#\# }
+    symbol=${symbol%" is not set"}
+    # 关闭依赖后，Kconfig 可能省略不可见的包选项。
+    if ! grep -Fxq -e "${symbol}=y" -e "${symbol}=m" .config &&
+      awk -v symbol="${symbol#CONFIG_}" '
+        ($1 == "config" || $1 == "menuconfig") && $2 == symbol { found = 1; exit }
+        END { exit !found }
+      ' tmp/.config-package.in; then
+      continue
+    fi
+  fi
+  echo "::error::插件配置未生效，请检查软件源、包名和依赖关系 — $setting"
+  exit 1
 done < .plugins.final

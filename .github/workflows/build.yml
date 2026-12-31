@@ -71,6 +71,14 @@ jobs:
           path: daeuniverse/honk/src
           persist-credentials: false
 
+      - name: 获取 EasyTier 官方 OpenWrt 包
+        uses: actions/checkout@v7
+        with:
+          repository: EasyTier/luci-app-easytier
+          ref: 309d79da3c7672ee7ad68e91def2393e0f19cc28 # EasyTier 2.7.0
+          path: easytier
+          persist-credentials: false
+
       - name: 释放编译磁盘空间
         if: inputs.config_only != true
         run: |
@@ -184,6 +192,18 @@ jobs:
               exit 1
             fi
           done
+          for pkg in luci-app-easytier easytier-noweb luci-i18n-easytier-zh-cn \
+            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn; do
+            if grep -Fxq "CONFIG_PACKAGE_${pkg}=y" wrt/.config; then
+              if ! grep -q "^${pkg} - " "${manifest[0]}"; then
+                echo "::error::固件 manifest 缺少 $pkg"
+                exit 1
+              fi
+            elif grep -q "^${pkg} - " "${manifest[0]}"; then
+              echo "::error::固件 manifest 包含未选入镜像的 $pkg"
+              exit 1
+            fi
+          done
 
           # 原厂镜像的根文件系统必须从 6 MiB 处开始。
           if [[ $(dd if="${factory[0]}" bs=1 skip=$((6 * 1024 * 1024)) count=4 status=none) != hsqs ]]; then
@@ -191,6 +211,7 @@ jobs:
             exit 1
           fi
 
+          stat --printf='%n %s bytes\n' "${factory[0]}" "${sysupgrade[0]}"
           cp "${factory[0]}" "${sysupgrade[0]}" "${manifest[0]}" release/
           (cd release && sha256sum *.bin > sha256sums.txt)
 

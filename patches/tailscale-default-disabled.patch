@@ -1,0 +1,34 @@
+--- a/files/tailscale.init
++++ b/files/tailscale.init
+@@ -12,9 +12,11 @@
+ start_service() {
+   local state_file
+   local port
+-  local std_err std_out
++  local std_err std_out service_enabled
+ 
+   config_load tailscale
++  config_get_bool service_enabled "settings" service_enabled 1
++  [ "$service_enabled" -eq 1 ] || return 0
+   config_get_bool std_out "settings" log_stdout 1
+   config_get_bool std_err "settings" log_stderr 1
+   config_get port "settings" port 41641
+--- a/files/tailscale.conf
++++ b/files/tailscale.conf
+@@ -1,3 +1,4 @@
+ config settings 'settings'
++	option service_enabled '0'
+ 	option log_stderr '1'
+ 	option log_stdout '1'
+--- a/Makefile
++++ b/Makefile
+@@ -51,7 +51,8 @@
+ define Package/tailscale/install
+-	$(INSTALL_DIR) $(1)/usr/sbin $(1)/etc/init.d $(1)/etc/config
++	$(INSTALL_DIR) $(1)/usr/sbin $(1)/etc/init.d $(1)/etc/config $(1)/lib/upgrade/keep.d
+ 	$(INSTALL_BIN) $(GO_PKG_BUILD_BIN_DIR)/tailscaled $(1)/usr/sbin
+ 	$(LN) tailscaled $(1)/usr/sbin/tailscale
+ 	$(INSTALL_BIN) ./files//tailscale.init $(1)/etc/init.d/tailscale
+ 	$(INSTALL_DATA) ./files//tailscale.conf $(1)/etc/config/tailscale
++	printf '%s\n' /etc/tailscale/ > $(1)/lib/upgrade/keep.d/tailscale
+ endef
