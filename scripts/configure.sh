@@ -6,7 +6,6 @@ cat "$upstream/Config/$WRT_CONFIG.txt" "$upstream/Config/GENERAL_AX6600.txt" > .
 cat "$GITHUB_WORKSPACE/Config/HONK.txt" >> .config
 bash "$upstream/.github/scripts/prepare-i2c-tools.sh"
 bash "$upstream/Scripts/Settings.sh"
-bash "$upstream/.github/scripts/prepare-build-host.sh"
 
 # 仅允许覆盖插件。用源码自带的 kconfig.pl 合并，后写的同名项生效。
 {
@@ -21,6 +20,9 @@ bash "$upstream/.github/scripts/prepare-build-host.sh"
 perl scripts/kconfig.pl .plugins > .plugins.final
 perl scripts/kconfig.pl + .config .plugins.final > .config.seed
 cp .config.seed .config
+# 工具链检测同时读取 .config 和 tmp/.packageinfo，必须能看到本次选配及其构建依赖。
+make prepare-tmpinfo -j"$(nproc)"
+bash "$upstream/.github/scripts/prepare-build-host.sh"
 make defconfig -j"$(nproc)"
 
 required=(TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02
@@ -74,3 +76,5 @@ if grep -Fxq 'CONFIG_PACKAGE_zmesh-agent=y' .config; then
     exit 1
   }
 fi
+
+bash "$GITHUB_WORKSPACE/scripts/prepare-defaults.sh"

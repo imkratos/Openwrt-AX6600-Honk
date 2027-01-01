@@ -1,0 +1,15 @@
+config main 'config'
+	option dnsmasq_config_update '*'
+	option force_dns '0'
+
+config https-dns-proxy 'dnspod'
+	option bootstrap_dns '119.29.29.29,223.5.5.5'
+	option resolver_url 'https://doh.pub/dns-query'
+	option listen_addr '127.0.0.1'
+	option listen_port '5053'
+
+config https-dns-proxy 'alidns'
+	option bootstrap_dns '223.5.5.5,119.29.29.29'
+	option resolver_url 'https://dns.alidns.com/dns-query'
+	option listen_addr '127.0.0.1'
+	option listen_port '5054'

@@ -15,6 +15,7 @@
 | `*-sysupgrade.bin` | 从兼容的 OpenWrt 系统升级 |
 | `sha256sums.txt` | 校验同次构建的镜像是否下载完整 |
 | `Config-AX6600-HONK.txt` | 查看最终生效的完整编译配置 |
+| `source-versions.txt` | 查看固件源码、设备脚本、插件仓库和 Git feeds 的实际提交 |
 | `*.manifest` | 查询固件中已安装的软件包及版本 |
 
 > [!WARNING]
@@ -27,7 +28,9 @@
 3. 首次改插件时，建议勾选 **仅验证配置**。成功后下载 `AX6600-HONK-config`，打开其中的配置文件，搜索目标包名确认设置。
 4. 确认后再次运行，使用相同的分支和临时配置，取消勾选 **仅验证配置**。编译完成后从 **Artifacts** 下载固件。
 
-当前通过 **Run workflow** 手动触发构建，定时构建已停用。默认分支上通过镜像校验的完整构建使用 `latest` 标签。每次发布后只保留最新一次构建的 Release，自动删除历史 Release 和对应标签。仅验证配置时只上传配置文件。
+当前通过 **Run workflow** 手动触发构建，定时构建已停用。仅验证配置时上传配置文件和源码版本清单。
+
+默认分支上通过镜像校验的完整构建使用 `latest` 标签。工作流先上传新版草稿，再为上一版自动发布的固件保留备份。核对新版的提交、Release ID、附件名称和大小后，仅清理这份备份，其他版本和标签不受影响。如果切换失败，工作流会尝试恢复旧版。若无法确认 GitHub 是否已完成发布，工作流会保留备份供核对。
 
 ## 自定义插件
 
@@ -50,6 +53,8 @@ CONFIG_PACKAGE_luci-app-ttyd=y\nCONFIG_PACKAGE_luci-app-samba4=n
 
 **上游 PURE 配置 → HONK 配置 → 仓库插件配置 → 本次手动输入**
 
+工作流会在合并插件选项后检查软件包的构建依赖。例如，选入 `CONFIG_PACKAGE_ripgrep=y` 时会启用预编译的 Rust 工具链。
+
 要完全关闭 EasyTier，将 `luci-app-easytier` 和 `easytier-noweb` 两项都设为 `n`。要完全关闭 Tailscale，将 `tailscale`、`luci-app-tailscale-community` 和 `luci-i18n-tailscale-community-zh-cn` 三项都设为 `n`。不需要 ZMesh 受控端时，将 `CONFIG_PACKAGE_zmesh-agent=n`。
 
 <details>
@@ -63,7 +68,9 @@ CONFIG_PACKAGE_luci-app-ttyd=y\nCONFIG_PACKAGE_luci-app-samba4=n
 
 ## 首次使用
 
-全新刷入时，默认管理地址为 `http://192.168.10.1/`，Wi-Fi 名称为 `OWRT`，初始无线密码为 `12345678`。首次登录后请立即设置管理密码并修改无线密码。保留配置升级时，以设备原有设置为准。
+全新刷入时，默认管理地址为 `http://192.168.10.1/`，Wi-Fi 名称为 `OWRT`，初始无线密码为 `12345678`，默认国家码为 `CN`。引导程序提供的无线设置优先。首次登录后请立即设置管理密码并修改无线密码。保留配置升级时，以设备原有设置为准。
+
+全新安装时，HTTPS DNS Proxy 默认不启动，预设 DNSPod 和阿里 DNS，不强制重定向客户端 DNS。fstrim 默认每周日凌晨 4 点执行，可用 `/etc/init.d/fstrim start` 手动运行。升级时保留已有的 crontab。
 
 ### 启用 Honk 和 Doona
 
@@ -85,20 +92,30 @@ HONK 已包含核心和管理界面，无需重复执行[官方安装指南](htt
 固件预装 `zmesh-agent` 并默认开机启动。Mesh 回程使用网线，AX6600 的 Wi-Fi 可继续作为客户端接入点，由 ZWRT 主控下发配置。首次配对请用网线管理 AX6600，因为配置下发可能重载无线。
 
 1. 先把 AX6600 配置为桥接 AP。给它分配与主控同网段且不冲突的管理地址，关闭节点 LAN 上的 DHCP 和 IPv6 RA/DHCPv6 服务。用网线连接主控 LAN 和 AX6600 LAN，确认两端处在同一二层网络，并启用 AX6600 上要纳管的无线 AP。
-2. 在 ZWRT 的 ZMesh 页面配置主控 Wi-Fi 名称和密码。按住 AX6600 上的 **MESH** 键至少 3 秒后松开，然后在 120 秒内打开主控的配对窗口。
+2. 确认纳管范围。默认只同步 `default_radio0`、`default_radio1`、`default_radio2` 中已启用、只属于 `lan` 的具名 AP。匿名接口、停用接口、访客网络和跨网络接口不参与 SSID 和密码同步。若自定义了无线段名，可用以下命令替换名单，按实际情况修改段名。信道、功率等射频设置仍由同一射频上的接口共享。
+
+   ```sh
+   uci set zmesh.global.managed_ifaces='home_2g home_5g'
+   uci commit zmesh
+   /etc/init.d/zmesh-agent restart
+   ```
+
+3. 在 ZWRT 的 ZMesh 页面配置主控 Wi-Fi 名称和密码。按住 AX6600 上的 **MESH** 键至少 3 秒后松开，然后在 120 秒内打开主控的配对窗口。
 
    ```sh
    zmesh-ctl pair start
    zmesh-ctl nodes
    ```
 
-3. 在主控的节点列表中核对 AX6600 的 `br-lan` MAC，并确认节点的 AP 已应用主控配置。在 AX6600 上可用 `cat /tmp/zmesh-agent/status.json` 查看 `backend`、`controller_mac` 和 `configured`，用 `logread -e zmesh-agent` 排查失败。
+4. 在主控的节点列表中核对 AX6600 的 `br-lan` MAC，并确认节点的 AP 已应用主控配置。在 AX6600 上可用 `cat /tmp/zmesh-agent/status.json` 查看 `backend`、`controller_mac` 和 `configured`，用 `logread -e zmesh-agent` 排查失败。
 
 配对成功后，节点会保存主控 MAC，重启后可重新连接同一个主控。更换主控时，先在节点在线的情况下从主控解绑，再长按 MESH 键配对。若旧主控已不可用，在 AX6600 上删除 `/etc/zmesh-controller`，执行 `/etc/init.d/zmesh-agent restart`，然后长按 MESH 键。解绑后，已下发的 Wi-Fi 配置可在节点上按需修改。若把默认网桥 `br-lan` 改成了其他名字，可在 `zmesh.global.bridge` 中设置实际网桥。
 
 如需停用受控端，将 `zmesh.global.agent_enabled` 设为 `0`，执行 `uci commit zmesh` 和 `/etc/init.d/zmesh-agent stop`。再次启用时将该选项设为 `1` 并提交配置，然后长按 MESH 键。已下发的无线配置需在节点上按需恢复。
 
 ## 构建来源与维护
+
+工作流会离线模拟发布切换和回滚，在打补丁后的 ZWRT 源码上验证 AP 选择、无线提交失败、分频同步和 802.11r 重试。完整构建还会解包 factory 镜像，核对无线初始化、DoH、fstrim 和 ZMesh 的实际安装状态。
 
 - **固件与设备** · [工作流](.github/workflows/build.yml) 跟进 [immortalwrt_ipq 的 owrt 分支](https://github.com/ones20250/immortalwrt_ipq/tree/owrt)，固定使用 [Openwrt-AX6600 的设备配置和脚本](https://github.com/ones20250/Openwrt-AX6600/tree/1c9796ae5d2d4c79a3caf4e4e980ee429a4d573c)。工作流参考 [zwrt-actions](https://github.com/imkratos/zwrt-actions)，使用独立的 HONK 软件源、源码缓存和固件清单校验。
 - **Honk** · [HONK 配置](Config/HONK.txt) 通过 OpenWrt 包依赖选入 [Honk 核心](https://github.com/daeuniverse/honk/tree/v0.1.0-beta.8) 和[官方包定义](https://github.com/daeuniverse/openwrt-packages/tree/dc6714316c6a56522da8395e6c18e6122541954e)。升级时同步核对两份源码的提交和[编译工具链](scripts/prepare-honk.sh)。
