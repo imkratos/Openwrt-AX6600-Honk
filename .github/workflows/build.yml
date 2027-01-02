@@ -15,7 +15,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ax6600-honk-${{ github.ref }}-${{ inputs.config_only == true }}
